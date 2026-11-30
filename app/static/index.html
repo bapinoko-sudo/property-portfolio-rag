@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Property Portfolio RAG</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+  h1 { font-size: 1.5rem; margin-bottom: .25rem; }
+  h2 { font-size: 1.1rem; margin-top: 2rem; }
+  p.note { color: #555; font-size: .9rem; }
+  label { display: block; font-weight: 600; margin-top: .75rem; }
+  input, button { font: inherit; padding: .5rem .6rem; }
+  input { width: 100%; box-sizing: border-box; border: 1px solid #767676; border-radius: 4px; }
+  button { margin-top: .6rem; background: #1f3a5f; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .result { border-left: 3px solid #1f3a5f; padding: .4rem .8rem; margin: .8rem 0; background: #f5f7fa; white-space: pre-wrap; }
+  .meta { font-size: .85rem; color: #444; font-weight: 600; }
+  .error { color: #a40000; }
+</style>
+</head>
+<body>
+<h1>Property Portfolio RAG</h1>
+<p class="note">A retrieval demo over GOV.UK landlord guidance and a fictional lettings portfolio.
+Not legal advice. <a href="https://github.com/bapinoko-sudo/property-portfolio-rag">Source on GitHub</a>.</p>
+
+<h2>Search the documents</h2>
+<form id="search-form">
+  <label for="query">Question</label>
+  <input id="query" required maxlength="500" value="How much notice must a landlord give before inspecting?">
+  <button>Search</button>
+</form>
+<div id="search-out" aria-live="polite"></div>
+
+<h2>Ask the agent</h2>
+<p class="note">The agent calls a paid model, so it needs an access token. Ask the repository owner for one.</p>
+<form id="ask-form">
+  <label for="token">Access token</label>
+  <input id="token" type="password" required autocomplete="off">
+  <label for="question">Question</label>
+  <input id="question" required maxlength="1000" value="Which safety certificates are overdue or due in the next 60 days?">
+  <button>Ask</button>
+</form>
+<div id="ask-out" aria-live="polite"></div>
+
+<script>
+function show(out, nodes) { out.replaceChildren(...nodes); }
+function block(cls, text) { const d = document.createElement("div"); d.className = cls; d.textContent = text; return d; }
+
+async function post(path, body, headers = {}) {
+  const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.detail || "Request failed (" + response.status + ")");
+  return data;
+}
+
+function wire(formId, outId, run) {
+  const form = document.getElementById(formId), out = document.getElementById(outId);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button");
+    button.disabled = true;
+    show(out, [block("meta", "Working...")]);
+    try { show(out, await run()); } catch (error) { show(out, [block("error", error.message)]); }
+    button.disabled = false;
+  });
+}
+
+wire("search-form", "search-out", async () => {
+  const data = await post("/search", { query: document.getElementById("query").value, k: 3 });
+  return data.results.flatMap((r) => [block("meta", r.source + "  (score " + r.score + ")"), block("result", r.content)]);
+});
+
+wire("ask-form", "ask-out", async () => {
+  const data = await post("/ask", { question: document.getElementById("question").value },
+                          { authorization: "Bearer " + document.getElementById("token").value });
+  return [block("result", data.answer), block("meta", "Sources: " + data.sources.join(", "))];
+});
+</script>
+</body>
+</html>

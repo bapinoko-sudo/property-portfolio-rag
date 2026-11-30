@@ -65,6 +65,56 @@ def test_failed_query_does_not_poison_the_connection(conn):
     assert store.rent_arrears(conn)
 
 
+@pytest.fixture
+def client(conn, monkeypatch):
+    from app import agent, api
+
+    for limiter in (api.search_per_ip, api.ask_per_ip, api.ask_per_day):
+        limiter.hits.clear()
+    monkeypatch.setattr(agent, "answer", lambda conn, question: {"answer": "stub", "sources": []})
+    return TestClient(app)
+
+
+def test_ask_is_disabled_when_no_token_is_configured(client, monkeypatch):
+    from app import api
+
+    monkeypatch.setattr(api, "ASK_TOKEN", "")
+    assert client.post("/ask", json={"question": "hi"}, headers={"authorization": "Bearer "}).status_code == 503
+
+
+def test_ask_requires_the_right_token(client, monkeypatch):
+    from app import api
+
+    monkeypatch.setattr(api, "ASK_TOKEN", "s3cret")
+    assert client.post("/ask", json={"question": "hi"}).status_code == 401
+    assert client.post("/ask", json={"question": "hi"}, headers={"authorization": "Bearer wrong"}).status_code == 401
+    ok = client.post("/ask", json={"question": "hi"}, headers={"authorization": "Bearer s3cret"})
+    assert ok.status_code == 200 and ok.json()["answer"] == "stub"
+
+
+def test_ask_is_rate_limited_per_ip_including_bad_tokens(client, monkeypatch):
+    from app import api
+
+    monkeypatch.setattr(api, "ASK_TOKEN", "s3cret")
+    codes = [client.post("/ask", json={"question": "hi"}).status_code for _ in range(api.ask_per_ip.limit + 1)]
+    assert codes[:-1] == [401] * api.ask_per_ip.limit and codes[-1] == 429
+
+
+def test_ask_daily_cap_bounds_spend(client, monkeypatch):
+    from app import api
+
+    monkeypatch.setattr(api, "ASK_TOKEN", "s3cret")
+    monkeypatch.setattr(api.ask_per_day, "limit", 2)
+    monkeypatch.setattr(api.ask_per_ip, "limit", 100)
+    auth = {"authorization": "Bearer s3cret"}
+    assert [client.post("/ask", json={"question": "hi"}, headers=auth).status_code for _ in range(3)] == [200, 200, 429]
+
+
+def test_demo_page_is_served(client):
+    response = client.get("/")
+    assert response.status_code == 200 and "Property Portfolio RAG" in response.text
+
+
 def test_api_health_and_search(conn):
     client = TestClient(app)
     assert client.get("/health").json()["chunks"] > 0

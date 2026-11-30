@@ -20,5 +20,6 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/portfolio
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ASK_TOKEN: ${ASK_TOKEN:-}  # /ask stays disabled until this is set
     ports:
       - "127.0.0.1:8000:8000"

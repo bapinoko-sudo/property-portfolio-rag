@@ -55,12 +55,35 @@ curl http://127.0.0.1:8000/health
 curl -X POST http://127.0.0.1:8000/search -H "content-type: application/json" \
      -d '{"query": "who pays the bills in the shared house", "k": 2}'
 
-# needs ANTHROPIC_API_KEY set in your shell before `docker compose up`
+# needs ANTHROPIC_API_KEY and ASK_TOKEN set in your shell before `docker compose up`
 curl -X POST http://127.0.0.1:8000/ask -H "content-type: application/json" \
+     -H "authorization: Bearer $ASK_TOKEN" \
      -d '{"question": "Which safety certificates are overdue or due in the next 60 days?"}'
 ```
 
-`/health` and `/search` work without any API key. Without a key, `/ask` returns HTTP 503.
+There is also a small demo page at http://127.0.0.1:8000/.
+
+`/health` and `/search` work without any API key. `/ask` spends money on every call, so it fails closed:
+it returns HTTP 503 until `ASK_TOKEN` is configured, and 401 without the right token.
+
+## Deploying it publicly
+
+`docker-compose.prod.yml` runs the same image behind Caddy, which obtains and renews an HTTPS certificate.
+Only Caddy publishes ports; the database and the app are reachable only inside the Compose network.
+
+```bash
+cp .env.example .env        # fill in DOMAIN, POSTGRES_PASSWORD, ASK_TOKEN, ANTHROPIC_API_KEY
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Protection on the paid endpoint:
+
+- **Access token** on `/ask`, compared in constant time.
+- **Per-IP rate limits**: 5 agent calls and 30 searches a minute. Failed token attempts count, so guessing
+  is throttled.
+- **Daily cap** (`ASK_PER_DAY`, default 100) across all visitors, as a hard ceiling on model spend. Pair it
+  with a monthly spend limit on the API key itself.
+- **Security headers and a 16 KB request body limit** at the proxy.
 
 ## Develop and test
 
@@ -118,7 +141,8 @@ and the relative effect of each retrieval stage. They are not a claim about retr
 | `app/embed.py` | Local embedding model |
 | `app/store.py` | Schema, ingestion, chunking, vector search, SQL queries |
 | `app/agent.py` | Claude agent with three tools |
-| `app/api.py` | FastAPI service: `/health`, `/search`, `/ask` |
+| `app/api.py` | FastAPI service: demo page, `/health`, `/search`, token-protected `/ask`, rate limits |
+| `docker-compose.prod.yml`, `Caddyfile` | Public deployment behind HTTPS |
 | `evals/` | Retrieval eval (CI) and answer eval (needs API key) |
 | `tests/` | Integration tests against a real pgvector database |
 | `data/` | Synthetic portfolio (CSV tables, markdown documents) and the GOV.UK snapshot |
@@ -133,7 +157,9 @@ and the relative effect of each retrieval stage. They are not a claim about retr
   answers and tests reproducible.
 - **Rebuild on start.** Ingestion truncates and reloads. That is right for a small demo and wrong
   for a live corpus, which would need incremental upserts keyed on a content hash.
-- **No authentication** on the API. It binds to 127.0.0.1 in Docker Compose and is not meant to be exposed.
+- **Search is open, the agent is not.** `/search` is public and rate limited; `/ask` needs a token. The
+  rate limiter keeps its counters in process memory, so the app runs as a single worker; more workers or
+  replicas would need the counters in Redis.
 - **Reranking costs latency.** The cross-encoder scores 20 candidates per query on CPU. That is fine here;
   at higher volume it would move to a GPU or a smaller candidate set, measured with the same eval.
 - **Document-level scoring.** The eval checks that the right document is retrieved, not the exact passage.
