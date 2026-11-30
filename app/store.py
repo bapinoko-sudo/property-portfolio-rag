@@ -10,7 +10,7 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-from app.embed import DIM, embed
+from app.embed import DIM, embed, rerank
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:5433/portfolio")
 DATA_DIR = Path(os.environ.get("DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
@@ -29,10 +29,39 @@ CREATE TABLE IF NOT EXISTS certificates (
 CREATE TABLE IF NOT EXISTS rent_ledger (
     property_id text REFERENCES properties, month date, due numeric NOT NULL, paid numeric NOT NULL,
     PRIMARY KEY (property_id, month));
-CREATE TABLE IF NOT EXISTS chunks (
+DROP TABLE IF EXISTS chunks;  -- derived data, rebuilt on every ingest, so schema changes need no migration
+CREATE TABLE chunks (
     id serial PRIMARY KEY, source text NOT NULL, seq int NOT NULL, content text NOT NULL,
-    embedding vector({DIM}) NOT NULL, UNIQUE (source, seq));
-CREATE INDEX IF NOT EXISTS chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops);
+    embedding vector({DIM}) NOT NULL,
+    tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', content)) STORED,
+    UNIQUE (source, seq));
+CREATE INDEX chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX chunks_tsv_idx ON chunks USING gin (tsv);
+"""
+
+CANDIDATES = 20  # how many chunks each retriever contributes before fusion and reranking
+MODES = ("vector", "hybrid", "rerank")
+DEFAULT_MODE = os.environ.get("SEARCH_MODE", "rerank")
+
+VECTOR_SQL = """
+SELECT source, content, 1 - (embedding <=> %(q)s::vector) AS score
+FROM chunks ORDER BY embedding <=> %(q)s::vector LIMIT %(n)s
+"""
+
+# Hybrid search: vector and keyword rankings merged with reciprocal rank fusion (RRF, k=60).
+# The keyword side ORs the query terms, because a natural-language question rarely matches every term.
+HYBRID_SQL = """
+WITH v AS (
+    SELECT id, row_number() OVER (ORDER BY embedding <=> %(q)s::vector) AS r
+    FROM chunks ORDER BY embedding <=> %(q)s::vector LIMIT %(c)s),
+tsq AS (SELECT replace(plainto_tsquery('english', %(text)s)::text, '&', '|')::tsquery AS query),
+kw AS (
+    SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, tsq.query) DESC) AS r
+    FROM chunks, tsq WHERE tsv @@ tsq.query ORDER BY ts_rank_cd(tsv, tsq.query) DESC LIMIT %(c)s)
+SELECT c.source, c.content, coalesce(1.0 / (60 + v.r), 0) + coalesce(1.0 / (60 + kw.r), 0) AS score
+FROM chunks c LEFT JOIN v ON v.id = c.id LEFT JOIN kw ON kw.id = c.id
+WHERE v.id IS NOT NULL OR kw.id IS NOT NULL
+ORDER BY score DESC LIMIT %(n)s
 """
 
 
@@ -91,14 +120,27 @@ def ingest(conn: psycopg.Connection, data_dir: Path = DATA_DIR) -> int:
     return len(pieces)
 
 
-def search(conn: psycopg.Connection, query: str, k: int = 4) -> list[dict]:
-    """Return the k chunks nearest to the query by cosine distance."""
+def search(conn: psycopg.Connection, query: str, k: int = 4, mode: str = DEFAULT_MODE) -> list[dict]:
+    """Return the k best chunks for the query.
+
+    vector: cosine similarity only.
+    hybrid: vector and full-text keyword rankings fused with RRF.
+    rerank: the hybrid candidates re-scored by a cross-encoder, which reads query and chunk together.
+    """
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
     k = max(1, min(int(k), 10))
-    return conn.execute(
-        "SELECT source, content, round((1 - (embedding <=> %(q)s::vector))::numeric, 3) AS score "
-        "FROM chunks ORDER BY embedding <=> %(q)s::vector LIMIT %(k)s",
-        {"q": _vector(embed([query])[0]), "k": k},
-    ).fetchall()
+    params = {"q": _vector(embed([query])[0]), "text": query, "c": CANDIDATES}
+    if mode == "vector":
+        rows = conn.execute(VECTOR_SQL, params | {"n": k}).fetchall()
+    elif mode == "hybrid":
+        rows = conn.execute(HYBRID_SQL, params | {"n": k}).fetchall()
+    else:
+        rows = conn.execute(HYBRID_SQL, params | {"n": CANDIDATES}).fetchall()
+        for row, score in zip(rows, rerank(query, [row["content"] for row in rows])):
+            row["score"] = score
+        rows = sorted(rows, key=lambda row: row["score"], reverse=True)[:k]
+    return [{**row, "score": round(float(row["score"]), 4)} for row in rows]
 
 
 def compliance_due(conn: psycopg.Connection, days: int = 60) -> list[dict]:

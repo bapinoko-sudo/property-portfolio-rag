@@ -8,8 +8,10 @@ I manage a property portfolio alongside my engineering work, and the questions t
 same two kinds: facts buried in tenancy documents, and dates and money sitting in a ledger. This project
 shows one clean way to serve both from a single assistant.
 
-> All data in this repository is synthetic. The properties, addresses, tenants and figures are invented.
-> The compliance notes are illustrative summaries, not legal advice.
+> The portfolio in this repository is synthetic: the properties, addresses, tenants and figures are
+> invented, and the tenancy summaries are simplified fiction, not a model of current tenancy law.
+> The `govuk_*.md` documents are a real snapshot of GOV.UK guidance, reused under the Open Government
+> Licence v3.0 (see `data/SOURCES.md`). Nothing here is legal advice.
 
 ## How it works
 
@@ -17,16 +19,20 @@ shows one clean way to serve both from a single assistant.
 question
    │
    ▼
-Claude agent (tool use) ──► search_documents ──► pgvector cosine search over embedded document chunks
+Claude agent (tool use) ──► search_documents ──► hybrid search (pgvector + full text), then a reranker
    │                   ├──► compliance_due   ──► SQL over the certificates table
    │                   └──► rent_arrears     ──► SQL over the rent ledger
    ▼
 answer + the sources it used
 ```
 
-- **Retrieval-augmented generation (RAG).** Tenancy summaries and policies are split into chunks, embedded
-  locally with `BAAI/bge-small-en-v1.5` (384 dimensions, via fastembed, no API key needed) and stored in
-  PostgreSQL with the **pgvector** extension and an HNSW index.
+- **Retrieval-augmented generation (RAG).** The portfolio's own documents and eight real GOV.UK guidance
+  pages are split into chunks, embedded locally with `BAAI/bge-small-en-v1.5` (384 dimensions, via
+  fastembed, no API key needed) and stored in PostgreSQL with the **pgvector** extension and an HNSW index.
+- **Hybrid search with reranking.** Each query runs as a vector search and a PostgreSQL full-text search;
+  the two rankings are merged with reciprocal rank fusion, and a cross-encoder
+  (`ms-marco-MiniLM-L-6-v2`) re-scores the top 20 candidates. Three modes (`vector`, `hybrid`, `rerank`)
+  stay switchable so the eval can compare them.
 - **Agentic tool use.** The model decides which tool fits. Dates and money come from SQL, because a
   ledger is the system of record and should not be answered from prose. Everything else comes from retrieval.
 - **Grounding.** The system prompt restricts answers to tool results, and every answer returns its sources.
@@ -70,28 +76,40 @@ python -m evals.run_answers             # answer eval, calls the Claude API
 
 ## Results
 
-Retrieval eval over 15 questions (`evals/retrieval_cases.jsonl`), measured on the synthetic corpus:
+Retrieval eval: 36 questions over 165 chunks (`evals/retrieval_cases.jsonl`). The corpus mixes the
+synthetic portfolio documents with real GOV.UK guidance, where tenant-facing and landlord-facing pages
+cover the same topics in different words. A case passes when a document that holds the answer is returned.
 
-| Metric | Score |
-|---|---|
-| hit@1 | 0.93 |
-| hit@3 | 1.00 |
-| Mean reciprocal rank | 0.97 |
+| Mode | hit@1 | hit@3 | Mean reciprocal rank |
+|---|---|---|---|
+| `vector` (cosine similarity only) | 0.86 | 0.97 | 0.92 |
+| `hybrid` (vector + full text, RRF) | 0.78 | 0.92 | 0.85 |
+| `rerank` (hybrid, then cross-encoder), the default | **0.97** | **1.00** | **0.98** |
 
-The one miss at rank 1 is instructive: "How often is the HMO inspected?" ranks the HMO licensing note above
-the tenancy summary that holds the answer, because both are about the same house. The right chunk is still
-rank 2, so the agent sees it.
+Two things worth noticing:
+
+- **Naive hybrid search made retrieval worse, not better.** My working explanation, not yet tested: the
+  questions are long natural-language sentences, so the keyword side matches common words across many
+  near-duplicate guidance chunks, and rank fusion gives that noise the same weight as the vector ranking.
+  Without the eval this would have shipped as an "improvement".
+- **The reranker more than pays for the wider net.** Hybrid search is a good candidate generator even
+  though it is a poor final ranking: the cross-encoder reads the question and each chunk together and
+  puts the right document first in 35 of 36 cases.
+
+The questions were written before any mode was measured and were not adjusted afterwards.
 
 Answer eval (`evals/run_answers.py`, five questions through the full agent on `claude-opus-5-5`): 5 of 5
 passed, including one question the corpus cannot answer, where the agent has to say it does not know.
+That run was on the original ten-document corpus with vector-only search, before the GOV.UK documents
+and the reranker were added.
 
 The first full agent run found two bugs that the no-API-key tests had missed: the eval assumed the database
 was already loaded, and a single failed SQL tool call left the connection in an aborted transaction, which
 broke every later tool call in the same run. Both are fixed (evals ingest first; connections are autocommit
 and ingestion is one transaction) and the second has a regression test.
 
-The corpus is tiny (ten documents), so these numbers show the pipeline and the eval harness working. They
-are not a claim about retrieval quality at scale.
+The corpus is still small (18 documents), so these numbers show the pipeline and the eval harness working
+and the relative effect of each retrieval stage. They are not a claim about retrieval quality at scale.
 
 ## Layout
 
@@ -103,7 +121,8 @@ are not a claim about retrieval quality at scale.
 | `app/api.py` | FastAPI service: `/health`, `/search`, `/ask` |
 | `evals/` | Retrieval eval (CI) and answer eval (needs API key) |
 | `tests/` | Integration tests against a real pgvector database |
-| `data/` | Synthetic portfolio: CSV tables and markdown documents |
+| `data/` | Synthetic portfolio (CSV tables, markdown documents) and the GOV.UK snapshot |
+| `scripts/fetch_govuk.py` | Refreshes the GOV.UK snapshot from the public Content API |
 | `.github/workflows/ci.yml` | Tests and retrieval eval against a pgvector service, plus a Docker build |
 
 ## Design choices and limits
@@ -112,11 +131,13 @@ are not a claim about retrieval quality at scale.
   separate vector service to run or keep in sync.
 - **Pinned date.** The demo data is fixed, so "today" is pinned (`AS_OF`, default 2026-12-01) to keep
   answers and tests reproducible.
-- **Rebuild on start.** Ingestion truncates and reloads. That is right for a ten-document demo and wrong
+- **Rebuild on start.** Ingestion truncates and reloads. That is right for a small demo and wrong
   for a live corpus, which would need incremental upserts keyed on a content hash.
 - **No authentication** on the API. It binds to 127.0.0.1 in Docker Compose and is not meant to be exposed.
-- **No reranking or hybrid search.** At this corpus size plain cosine search is enough; a larger corpus
-  would add keyword search and a reranker, and the eval harness is where that change would be measured.
+- **Reranking costs latency.** The cross-encoder scores 20 candidates per query on CPU. That is fine here;
+  at higher volume it would move to a GPU or a smaller candidate set, measured with the same eval.
+- **Document-level scoring.** The eval checks that the right document is retrieved, not the exact passage.
+  Passage-level labels would be a stricter test.
 
 ## Licence
 

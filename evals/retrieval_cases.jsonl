@@ -1,15 +1,36 @@
-{"question": "Can the tenant at 14 Sample Street keep a dog?", "source": "tenancy_P001.md"}
-{"question": "When can the break clause be used at 3 Demo Close?", "source": "tenancy_P002.md"}
-{"question": "Which deposit scheme protects the deposit for Flat 7 Placeholder Court?", "source": "tenancy_P003.md"}
-{"question": "Who pays the utility bills in the shared house on Mock Lane?", "source": "tenancy_P004.md"}
-{"question": "How much notice must the landlord give before putting the rent up at 9 Fixture Road?", "source": "tenancy_P005.md"}
-{"question": "Is the tenant of Flat 2 Test House allowed a lodger?", "source": "tenancy_P006.md"}
-{"question": "How quickly must an emergency such as a gas leak be attended?", "source": "repairs_policy.md"}
-{"question": "What do we do when rent is two weeks overdue?", "source": "arrears_procedure.md"}
-{"question": "How often does a gas safety check have to be done?", "source": "compliance_guide.md"}
-{"question": "How long is an electrical installation condition report valid for?", "source": "compliance_guide.md"}
-{"question": "When does a shared house need an HMO licence?", "source": "hmo_licensing.md"}
-{"question": "Who looks after the garden at 3 Demo Close?", "source": "tenancy_P002.md"}
-{"question": "How long do routine repairs take?", "source": "repairs_policy.md"}
-{"question": "Within how many days must a deposit be protected?", "source": "compliance_guide.md"}
-{"question": "How often is the HMO inspected?", "source": "tenancy_P004.md"}
+{"question": "Can the tenant at 14 Sample Street keep a dog?", "sources": ["tenancy_P001.md"]}
+{"question": "When can the break clause be used at 3 Demo Close?", "sources": ["tenancy_P002.md"]}
+{"question": "Which deposit scheme protects the deposit for Flat 7 Placeholder Court?", "sources": ["tenancy_P003.md"]}
+{"question": "Who pays the utility bills in the shared house on Mock Lane?", "sources": ["tenancy_P004.md"]}
+{"question": "How much notice must the landlord give before putting the rent up at 9 Fixture Road?", "sources": ["tenancy_P005.md"]}
+{"question": "Is the tenant of Flat 2 Test House allowed a lodger?", "sources": ["tenancy_P006.md"]}
+{"question": "What is our target time for attending an emergency such as a gas leak?", "sources": ["repairs_policy.md"]}
+{"question": "What do we do when rent is two weeks overdue?", "sources": ["arrears_procedure.md"]}
+{"question": "Who looks after the garden at 3 Demo Close?", "sources": ["tenancy_P002.md"]}
+{"question": "How long do our routine repairs take?", "sources": ["repairs_policy.md"]}
+{"question": "How often is the HMO on Mock Lane inspected?", "sources": ["tenancy_P004.md"]}
+{"question": "Which of our properties is a licensed HMO and how many people may live there?", "sources": ["hmo_licensing.md", "tenancy_P004.md"]}
+{"question": "How long does a landlord have to put a deposit into a protection scheme?", "sources": ["govuk_deposit_protection_schemes_and_landlords.md", "govuk_tenancy_deposit_protection.md", "compliance_guide.md"]}
+{"question": "What is the most a landlord has to spend improving a property with a poor energy rating?", "sources": ["govuk_domestic_private_rented_property_minimum_energy_efficiency_s.md"]}
+{"question": "My rental is rated F on its energy certificate. Can I register an exemption?", "sources": ["govuk_domestic_private_rented_property_minimum_energy_efficiency_s.md"]}
+{"question": "What fine can the council impose for letting a home below the minimum energy standard?", "sources": ["govuk_domestic_private_rented_property_minimum_energy_efficiency_s.md"]}
+{"question": "A prospective tenant has an eVisa. How do I confirm they are allowed to rent?", "sources": ["govuk_check_tenant_right_to_rent_documents.md", "govuk_private_renting.md"]}
+{"question": "When do I have to repeat the immigration check on a tenant with time-limited permission to stay?", "sources": ["govuk_check_tenant_right_to_rent_documents.md", "govuk_private_renting.md"]}
+{"question": "Which occupiers do I have to run a right to rent check on?", "sources": ["govuk_check_tenant_right_to_rent_documents.md", "govuk_private_renting.md"]}
+{"question": "How much notice must I give a tenant who has done nothing wrong before they have to leave?", "sources": ["govuk_evicting_tenants.md", "govuk_private_renting_evictions.md"]}
+{"question": "When can a landlord apply for an accelerated possession order?", "sources": ["govuk_evicting_tenants.md", "govuk_private_renting_evictions.md"]}
+{"question": "The tenants ignored the court order. How do I get bailiffs to remove them?", "sources": ["govuk_evicting_tenants.md"]}
+{"question": "What behaviour by a landlord counts as harassment?", "sources": ["govuk_evicting_tenants.md", "govuk_private_renting_evictions.md"]}
+{"question": "Can a judge postpone an eviction?", "sources": ["govuk_evicting_tenants.md", "govuk_private_renting_evictions.md"]}
+{"question": "Which expenses can I deduct from rental income to lower my tax bill?", "sources": ["govuk_renting_out_a_property.md"]}
+{"question": "Do I pay National Insurance on the money I make from letting?", "sources": ["govuk_renting_out_a_property.md"]}
+{"question": "My tenant died and left no will. What happens to the tenancy?", "sources": ["govuk_renting_out_a_property.md"]}
+{"question": "How much warning must a landlord give before coming round to inspect?", "sources": ["govuk_private_renting.md", "govuk_renting_out_a_property.md"]}
+{"question": "What is the biggest deposit a landlord is allowed to ask for?", "sources": ["govuk_private_renting.md"]}
+{"question": "Can I claim rent back because my landlord ran an unlicensed shared house?", "sources": ["govuk_private_renting.md"]}
+{"question": "My landlord has vanished. How do I get my deposit returned?", "sources": ["govuk_tenancy_deposit_protection.md"]}
+{"question": "What must a landlord tell tenants about where their deposit is held?", "sources": ["govuk_deposit_protection_schemes_and_landlords.md", "govuk_tenancy_deposit_protection.md"]}
+{"question": "What happens to a landlord who never protected the deposit?", "sources": ["govuk_deposit_protection_schemes_and_landlords.md", "govuk_tenancy_deposit_protection.md"]}
+{"question": "I am a student living in halls. How do I end my tenancy?", "sources": ["govuk_private_renting.md", "govuk_private_renting_evictions.md"]}
+{"question": "Who has to fit smoke alarms in a rented house?", "sources": ["govuk_private_renting.md", "govuk_renting_out_a_property.md", "compliance_guide.md"]}
+{"question": "I cannot afford the deposit for a flat. Is there any help?", "sources": ["govuk_private_renting.md"]}

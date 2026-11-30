@@ -29,6 +29,25 @@ def test_search_finds_the_right_document(conn):
     assert "dog" in hits[0]["content"]
 
 
+@pytest.mark.parametrize("mode", store.MODES)
+def test_every_search_mode_returns_k_scored_chunks(conn, mode):
+    hits = store.search(conn, "how long to protect a tenancy deposit", k=3, mode=mode)
+    assert len(hits) == 3
+    assert all(set(hit) == {"source", "content", "score"} for hit in hits)
+    assert [hit["score"] for hit in hits] == sorted((hit["score"] for hit in hits), reverse=True)
+
+
+def test_keyword_side_of_hybrid_finds_an_exact_term(conn):
+    # "eVisa" is a rare exact token: the kind of query keyword search exists for.
+    hits = store.search(conn, "eVisa", k=3, mode="hybrid")
+    assert any("eVisa" in hit["content"] for hit in hits)
+
+
+def test_unknown_search_mode_is_rejected(conn):
+    with pytest.raises(ValueError):
+        store.search(conn, "anything", mode="nonsense")
+
+
 def test_compliance_due_lists_expired_and_upcoming(conn):
     due = {(row["property_id"], row["kind"]): row["days_left"] for row in store.compliance_due(conn, 60)}
     assert due == {("P003", "gas_safety"): -21, ("P001", "gas_safety"): 19, ("P004", "eicr"): 45}
@@ -49,7 +68,7 @@ def test_failed_query_does_not_poison_the_connection(conn):
 def test_api_health_and_search(conn):
     client = TestClient(app)
     assert client.get("/health").json()["chunks"] > 0
-    response = client.post("/search", json={"query": "when is an HMO licence needed", "k": 2})
+    response = client.post("/search", json={"query": "who pays the utility bills at Mock Lane", "k": 2})
     assert response.status_code == 200
-    assert response.json()["results"][0]["source"] == "hmo_licensing.md"
+    assert response.json()["results"][0]["source"] == "tenancy_P004.md"
     assert client.post("/search", json={"query": "", "k": 2}).status_code == 422
