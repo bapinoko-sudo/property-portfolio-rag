@@ -19,6 +19,7 @@ def main() -> int:
     hit1 = hit3 = 0
     reciprocal = 0.0
     with store.connect() as conn:
+        store.ingest(conn)  # the eval must not depend on whatever state the database was left in
         for case in cases:
             ranked = [hit["source"] for hit in store.search(conn, case["question"], K)]
             rank = ranked.index(case["source"]) + 1 if case["source"] in ranked else None

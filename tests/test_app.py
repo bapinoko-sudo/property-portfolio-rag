@@ -39,6 +39,13 @@ def test_rent_arrears_totals(conn):
     assert owed == {"P006": Decimal(1300), "P002": Decimal(900), "P004": Decimal(580)}
 
 
+def test_failed_query_does_not_poison_the_connection(conn):
+    # Regression: a tool call that raised used to abort the transaction and break every later call.
+    with pytest.raises(Exception):
+        conn.execute("SELECT * FROM table_that_does_not_exist")
+    assert store.rent_arrears(conn)
+
+
 def test_api_health_and_search(conn):
     client = TestClient(app)
     assert client.get("/health").json()["chunks"] > 0

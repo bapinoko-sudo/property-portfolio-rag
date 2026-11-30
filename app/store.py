@@ -38,7 +38,9 @@ CREATE INDEX IF NOT EXISTS chunks_embedding_idx ON chunks USING hnsw (embedding 
 
 def connect() -> psycopg.Connection:
     # connect_timeout: fail fast with a clear error instead of hanging when the database is down
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+    # autocommit: each query stands alone, so one failed tool call cannot leave the connection in an
+    # aborted transaction that poisons every later call in the same agent run.
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10, autocommit=True)
 
 
 def chunk(text: str, title: str = "") -> list[str]:
@@ -65,28 +67,27 @@ def _vector(values: list[float]) -> str:
 
 def ingest(conn: psycopg.Connection, data_dir: Path = DATA_DIR) -> int:
     """Rebuild every table from data_dir. Returns the number of chunks stored."""
-    conn.execute(SCHEMA)
-    conn.execute("TRUNCATE chunks, rent_ledger, certificates, properties")
-    for table in ("properties", "certificates", "rent_ledger"):
-        with open(data_dir / f"{table}.csv", newline="", encoding="utf-8") as handle:
-            rows = list(csv.DictReader(handle))
-        columns = list(rows[0])
-        sql = f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})"
-        with conn.cursor() as cur:
-            cur.executemany(sql, [[row[c] for c in columns] for row in rows])
-
     pieces = []
     for path in sorted((data_dir / "docs").glob("*.md")):
         text = path.read_text(encoding="utf-8")
         title = text.splitlines()[0].lstrip("# ").strip()
         pieces += [(path.name, seq, content) for seq, content in enumerate(chunk(text, title))]
     vectors = embed([content for _, _, content in pieces])
-    with conn.cursor() as cur:
+
+    # One transaction: readers see either the old data or the new, never a half-loaded database.
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(SCHEMA)
+        cur.execute("TRUNCATE chunks, rent_ledger, certificates, properties")
+        for table in ("properties", "certificates", "rent_ledger"):
+            with open(data_dir / f"{table}.csv", newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+            columns = list(rows[0])
+            sql = f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})"
+            cur.executemany(sql, [[row[c] for c in columns] for row in rows])
         cur.executemany(
             "INSERT INTO chunks (source, seq, content, embedding) VALUES (%s, %s, %s, %s::vector)",
             [(source, seq, content, _vector(v)) for (source, seq, content), v in zip(pieces, vectors)],
         )
-    conn.commit()
     return len(pieces)
 
 

@@ -82,6 +82,14 @@ The one miss at rank 1 is instructive: "How often is the HMO inspected?" ranks t
 the tenancy summary that holds the answer, because both are about the same house. The right chunk is still
 rank 2, so the agent sees it.
 
+Answer eval (`evals/run_answers.py`, five questions through the full agent on `claude-opus-5-5`): 5 of 5
+passed, including one question the corpus cannot answer, where the agent has to say it does not know.
+
+The first full agent run found two bugs that the no-API-key tests had missed: the eval assumed the database
+was already loaded, and a single failed SQL tool call left the connection in an aborted transaction, which
+broke every later tool call in the same run. Both are fixed (evals ingest first; connections are autocommit
+and ingestion is one transaction) and the second has a regression test.
+
 The corpus is tiny (ten documents), so these numbers show the pipeline and the eval harness working. They
 are not a claim about retrieval quality at scale.
 
