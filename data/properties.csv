@@ -1,0 +1,7 @@
+id,address,type,bedrooms,monthly_rent,tenancy_start
+P001,"14 Sample Street, Exampleton",flat,2,1250,2025-03-01
+P002,"3 Demo Close, Exampleton",house,3,1650,2024-09-15
+P003,"Flat 7 Placeholder Court, Exampleton",flat,1,975,2026-02-01
+P004,"22 Mock Lane, Exampleton",hmo,5,2900,2025-07-01
+P005,"9 Fixture Road, Exampleton",house,2,1400,2023-11-20
+P006,"Flat 2 Test House, Exampleton",flat,2,1300,2026-06-10
