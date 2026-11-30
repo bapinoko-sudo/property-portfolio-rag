@@ -4,6 +4,9 @@ An AI assistant for a small residential lettings portfolio. It answers questions
 "which safety certificates are due?", "who owes rent?" and "can the tenant at 14 Sample Street keep a dog?"
 by combining **vector search over documents** with **SQL-backed tools**, orchestrated by a Claude agent.
 
+**Live demo:** https://35-178-108-163.sslip.io (search is open; the agent needs an access token).
+It runs on a single AWS EC2 instance created by the Terraform in `infra/`.
+
 I manage a property portfolio alongside my engineering work, and the questions that eat time are always the
 same two kinds: facts buried in tenancy documents, and dates and money sitting in a ledger. This project
 shows one clean way to serve both from a single assistant.
@@ -74,6 +77,15 @@ Only Caddy publishes ports; the database and the app are reachable only inside t
 ```bash
 cp .env.example .env        # fill in DOMAIN, POSTGRES_PASSWORD, ASK_TOKEN, ANTHROPIC_API_KEY
 docker compose -f docker-compose.prod.yml up -d --build
+```
+
+The host itself is defined in `infra/main.tf`: one `t3.small` EC2 instance with an Elastic IP, an
+encrypted disk, IMDSv2 only, and a security group that opens ports 80 and 443 to the world and SSH to a
+single address. Secrets are kept out of Terraform state on purpose; `.env` is created by hand on the host.
+
+```bash
+cd infra && terraform init
+terraform apply -var "ssh_cidr=$(curl -s https://checkip.amazonaws.com)/32"
 ```
 
 Protection on the paid endpoint:
