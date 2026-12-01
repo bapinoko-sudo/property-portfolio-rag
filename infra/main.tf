@@ -1,8 +1,10 @@
-# One small EC2 host for the demo: Docker, a fixed public IP, and a firewall that only
-# opens HTTP/HTTPS to the world and SSH to a single address.
+# One small EC2 host for the demo: Docker, a fixed public IP, and a firewall that opens
+# only HTTP/HTTPS. There is no SSH port: shell access is AWS Systems Manager Session Manager,
+# authorised by IAM.
 #
 #   terraform init
-#   terraform apply -var "ssh_cidr=$(curl -s https://checkip.amazonaws.com)/32"
+#   terraform apply
+#   aws ssm start-session --target <instance id>   (needs the Session Manager plugin)
 #
 # Secrets are deliberately NOT managed here: the .env file is created by hand on the host,
 # so no API key or token ever enters Terraform state.
@@ -26,15 +28,6 @@ variable "instance_type" {
   description = "2 GB of memory is the practical minimum: two ONNX models plus PostgreSQL."
   type        = string
   default     = "t3.small"
-}
-
-variable "ssh_cidr" {
-  description = "The only address range allowed to reach SSH, e.g. 203.0.113.10/32."
-  type        = string
-  validation {
-    condition     = can(cidrhost(var.ssh_cidr, 0)) && var.ssh_cidr != "0.0.0.0/0"
-    error_message = "ssh_cidr must be a valid CIDR and must not be open to the whole internet."
-  }
 }
 
 variable "public_key_path" {
@@ -74,7 +67,7 @@ resource "aws_key_pair" "deploy" {
 
 resource "aws_security_group" "web" {
   name_prefix = "property-portfolio-rag-"
-  description = "HTTP and HTTPS from anywhere, SSH from one address"
+  description = "HTTP and HTTPS from anywhere, SSH from one address" # unchanged: editing it forces a new group
   vpc_id      = data.aws_vpc.default.id
 
   ingress {
@@ -91,13 +84,6 @@ resource "aws_security_group" "web" {
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
-  ingress {
-    description = "SSH from the operator only"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.ssh_cidr]
-  }
   egress {
     description = "Outbound: package installs, image pulls, the model API"
     from_port   = 0
@@ -107,11 +93,36 @@ resource "aws_security_group" "web" {
   }
 }
 
+# Session Manager: the SSM agent (preinstalled on Ubuntu AMIs) dials OUT to AWS, so shell
+# access needs an IAM role on the host instead of an inbound port.
+resource "aws_iam_role" "ssm" {
+  name_prefix = "property-portfolio-rag-ssm-"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ssm_core" {
+  role       = aws_iam_role.ssm.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "ssm" {
+  name_prefix = "property-portfolio-rag-"
+  role        = aws_iam_role.ssm.name
+}
+
 resource "aws_instance" "app" {
   ami                    = data.aws_ami.ubuntu.id
   instance_type          = var.instance_type
   key_name               = aws_key_pair.deploy.key_name
   vpc_security_group_ids = [aws_security_group.web.id]
+  iam_instance_profile   = aws_iam_instance_profile.ssm.name
 
   metadata_options {
     http_tokens = "required" # IMDSv2 only
@@ -159,6 +170,7 @@ output "domain" {
   value       = "${replace(aws_eip.app.public_ip, ".", "-")}.sslip.io"
 }
 
-output "ssh" {
-  value = "ssh ubuntu@${aws_eip.app.public_ip}"
+output "instance_id" {
+  description = "Target for: aws ssm start-session --target <id>"
+  value       = aws_instance.app.id
 }

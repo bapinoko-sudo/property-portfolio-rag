@@ -80,13 +80,18 @@ docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 The host itself is defined in `infra/main.tf`: one `t3.small` EC2 instance with an Elastic IP, an
-encrypted disk, IMDSv2 only, and a security group that opens ports 80 and 443 to the world and SSH to a
-single address. Secrets are kept out of Terraform state on purpose; `.env` is created by hand on the host.
+encrypted disk, IMDSv2 only, and a security group that opens only ports 80 and 443. There is no SSH port:
+shell access goes through AWS Systems Manager Session Manager, so the instance has an IAM role
+(`AmazonSSMManagedInstanceCore`) instead of an inbound rule, access is granted by IAM, and every session is
+logged. Secrets are kept out of Terraform state on purpose; `.env` is created by hand on the host.
 
 ```bash
-cd infra && terraform init
-terraform apply -var "ssh_cidr=$(curl -s https://checkip.amazonaws.com)/32"
+cd infra && terraform init && terraform apply
+aws ssm start-session --target "$(terraform output -raw instance_id)"   # or EC2 console > Connect > Session Manager
 ```
+
+To deploy a new version, open a session and run
+`cd /opt/property-portfolio-rag && sudo -u ubuntu git pull && sudo docker compose -f docker-compose.prod.yml up -d --build`.
 
 Protection on the paid endpoint:
 
