@@ -126,6 +126,8 @@ resource "aws_instance" "app" {
 
   metadata_options {
     http_tokens = "required" # IMDSv2 only
+    # 1 = only the host itself. 2 (the AMI default) lets Docker containers fetch the SSM role's credentials.
+    http_put_response_hop_limit = 1
   }
 
   root_block_device {
